@@ -1,6 +1,12 @@
 #!/bin/bash
 cd "$(dirname "$0")"
 
+# Compile Swift helper if needed
+if [ ! -f display-ctl ] || [ display-ctl.swift -nt display-ctl ]; then
+  echo "Compiling display-ctl..."
+  swiftc -O -o display-ctl display-ctl.swift || { echo "Failed to compile. Install Xcode CLT: xcode-select --install"; exit 1; }
+fi
+
 # Start the server, writing output to a temp file
 LOGFILE=$(mktemp)
 node server.js > "$LOGFILE" 2>&1 &

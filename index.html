@@ -33,10 +33,19 @@
   .header p { font-size: 12px; color: #777; margin-top: 2px; }
   .section { padding: 20px 28px; }
   .section + .section { border-top: 1px solid #222; }
+  .section-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 16px;
+  }
   .section-title {
     font-size: 11px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.8px; color: #666; margin-bottom: 16px;
+    letter-spacing: 0.8px; color: #666;
   }
+  .section-action {
+    font-size: 11px; color: #4488ff; cursor: pointer;
+    background: none; border: none; font-weight: 500;
+  }
+  .section-action:hover { color: #66aaff; }
   .control { margin-bottom: 20px; }
   .control:last-child { margin-bottom: 0; }
   .control-header {
@@ -63,10 +72,8 @@
     border-color: #888;
     box-shadow: 0 0 0 4px rgba(255,255,255,0.06);
   }
-  input[type="range"]:active::-webkit-slider-thumb {
-    border-color: #aaa;
-  }
-  /* Per-control colors */
+  input[type="range"]:active::-webkit-slider-thumb { border-color: #aaa; }
+
   .ctrl-luminance input[type="range"] { background: linear-gradient(90deg, #222, #ffd700); }
   .ctrl-luminance input[type="range"]::-webkit-slider-thumb { background: #ffd700; }
   .ctrl-contrast input[type="range"] { background: linear-gradient(90deg, #333, #fff); }
@@ -79,6 +86,8 @@
   .ctrl-green input[type="range"]::-webkit-slider-thumb { background: #44cc44; }
   .ctrl-blue input[type="range"] { background: linear-gradient(90deg, #222, #4488ff); }
   .ctrl-blue input[type="range"]::-webkit-slider-thumb { background: #4488ff; }
+  .ctrl-gamma input[type="range"] { background: linear-gradient(90deg, #555, #fff, #555); }
+  .ctrl-gamma input[type="range"]::-webkit-slider-thumb { background: #aaa; }
 
   .footer {
     padding: 16px 28px;
@@ -95,6 +104,13 @@
   }
   button:hover { background: #333; color: #fff; border-color: #444; }
   .loading { text-align: center; padding: 60px 28px; color: #555; }
+  .gamma-presets { display: flex; gap: 6px; margin-top: 10px; }
+  .gamma-presets button {
+    flex: 1; padding: 5px 0; font-size: 11px; text-align: center;
+  }
+  .gamma-presets button.active {
+    background: #333; color: #fff; border-color: #555;
+  }
 </style>
 </head>
 <body>
@@ -117,12 +133,22 @@
 const LABELS = {
   luminance: "Brightness", contrast: "Contrast", volume: "Volume",
   red: "Red Gain", green: "Green Gain", blue: "Blue Gain",
+  gamma: "Gamma",
 };
+
 const SECTIONS = {
   "Display": ["luminance", "contrast"],
-  "Color": ["red", "green", "blue"],
+  "Color": ["red", "green", "blue", "gamma"],
   "Audio": ["volume"],
 };
+
+const GAMMA_PRESETS = [
+  { label: "1.0", value: 1.0 },
+  { label: "1.8", value: 1.8 },
+  { label: "2.0", value: 2.0 },
+  { label: "2.2", value: 2.2 },
+  { label: "2.6", value: 2.6 },
+];
 
 let state = {};
 let debounceTimers = {};
@@ -146,21 +172,34 @@ async function refresh() {
   }
 }
 
+function formatValue(ctrl, val) {
+  if (ctrl === "gamma") return Number(val).toFixed(2);
+  return String(Math.round(val));
+}
+
 function render() {
   let html = "";
   for (const [section, ctrls] of Object.entries(SECTIONS)) {
-    html += `<div class="section"><div class="section-title">${section}</div>`;
+    const hasReset = section === "Color";
+    html += `<div class="section"><div class="section-head">
+      <span class="section-title">${section}</span>
+      ${hasReset ? '<button class="section-action" onclick="resetColor()">Reset</button>' : ''}
+    </div>`;
     for (const ctrl of ctrls) {
       const s = state[ctrl];
       if (!s) continue;
+      const min = s.min || 0;
+      const max = s.max;
+      const step = s.step || 1;
       html += `
         <div class="control ctrl-${ctrl}">
           <div class="control-header">
             <span class="control-label">${LABELS[ctrl]}</span>
-            <span class="control-value" id="val-${ctrl}">${s.current}</span>
+            <span class="control-value" id="val-${ctrl}">${formatValue(ctrl, s.current)}</span>
           </div>
-          <input type="range" min="0" max="${s.max}" value="${s.current}"
+          <input type="range" min="${min}" max="${max}" step="${step}" value="${s.current}"
             id="slider-${ctrl}" oninput="onSlide('${ctrl}', this.value)">
+          ${ctrl === "gamma" ? renderGammaPresets(s.current) : ""}
         </div>`;
     }
     html += "</div>";
@@ -168,10 +207,21 @@ function render() {
   document.getElementById("content").innerHTML = html;
 }
 
+function renderGammaPresets(current) {
+  let html = '<div class="gamma-presets">';
+  for (const p of GAMMA_PRESETS) {
+    const active = Math.abs(current - p.value) < 0.05 ? " active" : "";
+    html += `<button class="${active}" onclick="setGammaPreset(${p.value})">${p.label}</button>`;
+  }
+  html += '</div>';
+  return html;
+}
+
 function onSlide(ctrl, val) {
-  document.getElementById("val-" + ctrl).textContent = val;
+  const display = ctrl === "gamma" ? parseFloat(val).toFixed(2) : val;
+  document.getElementById("val-" + ctrl).textContent = display;
   clearTimeout(debounceTimers[ctrl]);
-  debounceTimers[ctrl] = setTimeout(() => applyValue(ctrl, val), 150);
+  debounceTimers[ctrl] = setTimeout(() => applyValue(ctrl, val), 100);
 }
 
 async function applyValue(ctrl, val) {
@@ -181,7 +231,28 @@ async function applyValue(ctrl, val) {
     if (!res.ok) throw new Error("failed");
     const data = await res.json();
     state[ctrl].current = data.current;
+    // Update gamma presets highlight
+    if (ctrl === "gamma") render();
     setStatus("Connected", "ok");
+  } catch (e) {
+    setStatus("Error: " + e.message, "err");
+  }
+}
+
+function setGammaPreset(val) {
+  const slider = document.getElementById("slider-gamma");
+  slider.value = val;
+  document.getElementById("val-gamma").textContent = val.toFixed(1);
+  clearTimeout(debounceTimers.gamma);
+  applyValue("gamma", val);
+}
+
+async function resetColor() {
+  setStatus("Resetting color...", "");
+  try {
+    const res = await fetch("/api/reset-color");
+    if (!res.ok) throw new Error("failed");
+    await refresh();
   } catch (e) {
     setStatus("Error: " + e.message, "err");
   }
