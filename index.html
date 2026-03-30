@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cintiq Pro 16 — Display Settings</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+    background: #111; color: #e0e0e0;
+    display: flex; justify-content: center; align-items: flex-start;
+    min-height: 100vh; padding: 40px 20px;
+  }
+  .panel {
+    width: 100%; max-width: 520px;
+    background: #1a1a1a; border-radius: 16px;
+    border: 1px solid #2a2a2a;
+    overflow: hidden;
+  }
+  .header {
+    padding: 24px 28px 20px;
+    border-bottom: 1px solid #2a2a2a;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .header-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: linear-gradient(135deg, #2a6fff, #1a4fcc);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .header h1 { font-size: 18px; font-weight: 600; color: #fff; }
+  .header p { font-size: 12px; color: #777; margin-top: 2px; }
+  .section { padding: 20px 28px; }
+  .section + .section { border-top: 1px solid #222; }
+  .section-title {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.8px; color: #666; margin-bottom: 16px;
+  }
+  .control { margin-bottom: 20px; }
+  .control:last-child { margin-bottom: 0; }
+  .control-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px;
+  }
+  .control-label { font-size: 14px; font-weight: 500; color: #ccc; }
+  .control-value {
+    font-size: 13px; font-weight: 600; color: #fff;
+    font-variant-numeric: tabular-nums;
+    min-width: 32px; text-align: right;
+  }
+  input[type="range"] {
+    -webkit-appearance: none; width: 100%; height: 6px;
+    border-radius: 3px; outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 20px; height: 20px;
+    border-radius: 50%; border: 2px solid #444;
+    cursor: pointer; margin-top: -1px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    border-color: #888;
+    box-shadow: 0 0 0 4px rgba(255,255,255,0.06);
+  }
+  input[type="range"]:active::-webkit-slider-thumb {
+    border-color: #aaa;
+  }
+  /* Per-control colors */
+  .ctrl-luminance input[type="range"] { background: linear-gradient(90deg, #222, #ffd700); }
+  .ctrl-luminance input[type="range"]::-webkit-slider-thumb { background: #ffd700; }
+  .ctrl-contrast input[type="range"] { background: linear-gradient(90deg, #333, #fff); }
+  .ctrl-contrast input[type="range"]::-webkit-slider-thumb { background: #e0e0e0; }
+  .ctrl-volume input[type="range"] { background: linear-gradient(90deg, #222, #4caf50); }
+  .ctrl-volume input[type="range"]::-webkit-slider-thumb { background: #4caf50; }
+  .ctrl-red input[type="range"] { background: linear-gradient(90deg, #222, #ff4444); }
+  .ctrl-red input[type="range"]::-webkit-slider-thumb { background: #ff4444; }
+  .ctrl-green input[type="range"] { background: linear-gradient(90deg, #222, #44cc44); }
+  .ctrl-green input[type="range"]::-webkit-slider-thumb { background: #44cc44; }
+  .ctrl-blue input[type="range"] { background: linear-gradient(90deg, #222, #4488ff); }
+  .ctrl-blue input[type="range"]::-webkit-slider-thumb { background: #4488ff; }
+
+  .footer {
+    padding: 16px 28px;
+    border-top: 1px solid #222;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .status { font-size: 11px; color: #555; }
+  .status.ok { color: #4caf50; }
+  .status.err { color: #ff4444; }
+  button {
+    background: #2a2a2a; color: #ccc; border: 1px solid #333;
+    padding: 6px 14px; border-radius: 8px; font-size: 12px;
+    font-weight: 500; cursor: pointer; transition: all 0.15s;
+  }
+  button:hover { background: #333; color: #fff; border-color: #444; }
+  .loading { text-align: center; padding: 60px 28px; color: #555; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="header">
+    <div class="header-icon">&#9677;</div>
+    <div>
+      <h1>Cintiq Pro 16</h1>
+      <p>DDC/CI Display Settings</p>
+    </div>
+  </div>
+  <div id="content"><div class="loading">Loading display settings...</div></div>
+  <div class="footer">
+    <span class="status" id="status">Connecting...</span>
+    <button onclick="refresh()">Refresh</button>
+  </div>
+</div>
+
+<script>
+const LABELS = {
+  luminance: "Brightness", contrast: "Contrast", volume: "Volume",
+  red: "Red Gain", green: "Green Gain", blue: "Blue Gain",
+};
+const SECTIONS = {
+  "Display": ["luminance", "contrast"],
+  "Color": ["red", "green", "blue"],
+  "Audio": ["volume"],
+};
+
+let state = {};
+let debounceTimers = {};
+
+function setStatus(msg, type) {
+  const el = document.getElementById("status");
+  el.textContent = msg;
+  el.className = "status " + (type || "");
+}
+
+async function refresh() {
+  setStatus("Reading...", "");
+  try {
+    const res = await fetch("/api/status");
+    if (!res.ok) throw new Error("server error");
+    state = await res.json();
+    render();
+    setStatus("Connected", "ok");
+  } catch (e) {
+    setStatus("Error: " + e.message, "err");
+  }
+}
+
+function render() {
+  let html = "";
+  for (const [section, ctrls] of Object.entries(SECTIONS)) {
+    html += `<div class="section"><div class="section-title">${section}</div>`;
+    for (const ctrl of ctrls) {
+      const s = state[ctrl];
+      if (!s) continue;
+      html += `
+        <div class="control ctrl-${ctrl}">
+          <div class="control-header">
+            <span class="control-label">${LABELS[ctrl]}</span>
+            <span class="control-value" id="val-${ctrl}">${s.current}</span>
+          </div>
+          <input type="range" min="0" max="${s.max}" value="${s.current}"
+            id="slider-${ctrl}" oninput="onSlide('${ctrl}', this.value)">
+        </div>`;
+    }
+    html += "</div>";
+  }
+  document.getElementById("content").innerHTML = html;
+}
+
+function onSlide(ctrl, val) {
+  document.getElementById("val-" + ctrl).textContent = val;
+  clearTimeout(debounceTimers[ctrl]);
+  debounceTimers[ctrl] = setTimeout(() => applyValue(ctrl, val), 150);
+}
+
+async function applyValue(ctrl, val) {
+  setStatus("Setting " + LABELS[ctrl] + "...", "");
+  try {
+    const res = await fetch(`/api/set?ctrl=${ctrl}&val=${val}`);
+    if (!res.ok) throw new Error("failed");
+    const data = await res.json();
+    state[ctrl].current = data.current;
+    setStatus("Connected", "ok");
+  } catch (e) {
+    setStatus("Error: " + e.message, "err");
+  }
+}
+
+refresh();
+</script>
+</body>
+</html>
